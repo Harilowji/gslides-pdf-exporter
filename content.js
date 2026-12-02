@@ -7,6 +7,11 @@
  */
 
 (() => {
+  if (window.__gslidesExporterLoaded) {
+    return;
+  }
+  window.__gslidesExporterLoaded = true;
+
   const state = {
     isExporting: false,
     cancelRequested: false,
@@ -245,10 +250,10 @@
     if (confirmedTotal > 0) {
       state.totalSlides = confirmedTotal;
       const userEnd = parseInt(state.config.endSlide, 10);
-      if (!userEnd || userEnd <= 8 || userEnd === state.startSlide) {
+      if (!userEnd) {
         state.endSlide = confirmedTotal;
       } else {
-        state.endSlide = Math.max(confirmedTotal, userEnd);
+        state.endSlide = Math.min(confirmedTotal, Math.max(state.startSlide, userEnd));
       }
     }
 
@@ -584,13 +589,15 @@
       try {
         const slideDataUrl = await captureSlideStage(activeStage.rect, state.config.dpr);
 
+        const imgFormat = state.config.format === 'image/png' ? 'PNG' : 'JPEG';
+
         // Progressively append directly into jsPDF
         if (isFirstPage) {
-          doc.addImage(slideDataUrl, 'JPEG', 0, 0, pdfWidth, pdfHeight, undefined, 'FAST');
+          doc.addImage(slideDataUrl, imgFormat, 0, 0, pdfWidth, pdfHeight, undefined, 'FAST');
           isFirstPage = false;
         } else {
           doc.addPage([pdfWidth, pdfHeight], 'landscape');
-          doc.addImage(slideDataUrl, 'JPEG', 0, 0, pdfWidth, pdfHeight, undefined, 'FAST');
+          doc.addImage(slideDataUrl, imgFormat, 0, 0, pdfWidth, pdfHeight, undefined, 'FAST');
         }
 
         state.capturedCount++;
@@ -688,12 +695,15 @@
     if (request.action === 'getStatus') {
       sendResponse({
         isExporting: state.isExporting,
+        startSlide: state.startSlide,
         currentSlide: state.currentSlide,
         endSlide: state.endSlide,
         capturedCount: state.capturedCount
       });
       return true;
     }
+
+    return false;
   });
 
   console.log('[GSlides PDF Exporter] Content script loaded and ready.');

@@ -76,6 +76,21 @@ document.addEventListener('DOMContentLoaded', async () => {
 
   async function ensureContentScriptInjected() {
     try {
+      const existing = await new Promise((resolve) => {
+        chrome.tabs.sendMessage(activeTabId, { action: 'getSlideInfo' }, (res) => {
+          if (chrome.runtime.lastError || !res) {
+            resolve(null);
+          } else {
+            resolve(res);
+          }
+        });
+      });
+      if (existing) return;
+    } catch {
+      // Proceed to inject content script
+    }
+
+    try {
       await chrome.scripting.insertCSS({
         target: { tabId: activeTabId },
         files: ['content.css']
@@ -85,7 +100,7 @@ document.addEventListener('DOMContentLoaded', async () => {
         files: ['libs/jspdf.umd.min.js', 'content.js']
       });
     } catch (err) {
-      // Content script may already be injected, continue
+      // Content script injection failed or tab restricted
     }
   }
 
@@ -102,16 +117,11 @@ document.addEventListener('DOMContentLoaded', async () => {
       metaTotalSlides.textContent = response.totalSlides || '1';
       metaCurrentSlide.textContent = response.currentSlide || '1';
 
+      const detected = Math.max(1, parseInt(response.totalSlides, 10) || 1);
       startSlideInput.value = '1';
-      endSlideInput.max = 9999;
-
-      const detected = parseInt(response.totalSlides, 10) || 1;
-      const currentVal = parseInt(endSlideInput.value, 10);
-      if (detected > 10) {
-        endSlideInput.value = detected;
-      } else if (isNaN(currentVal) || currentVal <= 1) {
-        endSlideInput.value = detected;
-      }
+      startSlideInput.max = String(detected);
+      endSlideInput.max = String(detected);
+      endSlideInput.value = String(detected);
 
       if (response.isExporting) {
         setExportingUI(true);
@@ -151,10 +161,12 @@ document.addEventListener('DOMContentLoaded', async () => {
           return;
         }
 
-        const current = res.currentSlide || 1;
-        const end = res.endSlide || 1;
-        const total = Math.max(1, end);
-        const percent = Math.min(100, Math.round((current / total) * 100));
+        const start = res.startSlide || 1;
+        const current = res.currentSlide || start;
+        const end = res.endSlide || current;
+        const total = Math.max(1, end - start + 1);
+        const done = Math.max(0, current - start + 1);
+        const percent = Math.min(100, Math.round((done / total) * 100));
 
         progressStatusText.textContent = `Capturing slide ${current} / ${end}...`;
         progressPercentText.textContent = `${percent}%`;
