@@ -25,6 +25,7 @@ document.addEventListener('DOMContentLoaded', async () => {
 
   const startBtn = document.getElementById('startBtn');
   const cancelBtn = document.getElementById('cancelBtn');
+  const defaultCancelBtnHtml = cancelBtn.innerHTML;
 
   const progressStatusText = document.getElementById('progressStatusText');
   const progressPercentText = document.getElementById('progressPercentText');
@@ -97,7 +98,7 @@ document.addEventListener('DOMContentLoaded', async () => {
       });
       await chrome.scripting.executeScript({
         target: { tabId: activeTabId },
-        files: ['libs/jspdf.umd.min.js', 'content.js']
+        files: ['libs/jspdf.umd.min.js', 'utils.js', 'content.js']
       });
     } catch (err) {
       // Content script injection failed or tab restricted
@@ -137,6 +138,8 @@ document.addEventListener('DOMContentLoaded', async () => {
       progressCard.style.display = 'block';
       startBtn.style.display = 'none';
       cancelBtn.style.display = 'flex';
+      cancelBtn.disabled = false;
+      cancelBtn.innerHTML = defaultCancelBtnHtml;
       settingsCard.style.opacity = '0.6';
       settingsCard.style.pointerEvents = 'none';
     } else {
@@ -145,6 +148,8 @@ document.addEventListener('DOMContentLoaded', async () => {
       progressCard.style.display = 'none';
       startBtn.style.display = 'flex';
       cancelBtn.style.display = 'none';
+      cancelBtn.disabled = false;
+      cancelBtn.innerHTML = defaultCancelBtnHtml;
       settingsCard.style.opacity = '1';
       settingsCard.style.pointerEvents = 'auto';
     }

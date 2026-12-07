@@ -5,8 +5,7 @@
   "description": "Automate capturing Google Slides presentation stages into a single high-resolution 16:9 PDF for offline study archiving.",
   "permissions": [
     "activeTab",
-    "scripting",
-    "downloads"
+    "scripting"
   ],
   "host_permissions": [
     "https://docs.google.com/*"
@@ -30,6 +29,7 @@
       ],
       "js": [
         "libs/jspdf.umd.min.js",
+        "utils.js",
         "content.js"
       ],
       "css": [
@@ -41,7 +41,6 @@
   "web_accessible_resources": [
     {
       "resources": [
-        "libs/jspdf.umd.min.js",
         "content.css",
         "icons/*"
       ],

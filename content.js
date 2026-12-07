@@ -19,6 +19,7 @@
     currentSlide: 1,
     startSlide: 1,
     endSlide: 1,
+    requestedEndSlide: null,
     capturedCount: 0,
     startTime: null,
     config: {
@@ -29,6 +30,23 @@
     },
     doc: null,
     hudEl: null
+  };
+
+  const utils = globalThis.__gslidesUtils || {
+    sanitizeFilename: (t) => String(t || 'Google_Slides_Presentation').replace(/[/\\?%*:|"<>]/g, '_').trim() || 'Google_Slides_Presentation',
+    normalizeSlideRange: (s, e, total) => {
+      const t = Math.max(1, parseInt(total, 10) || 1);
+      const start = Math.min(t, Math.max(1, parseInt(s, 10) || 1));
+      const pe = parseInt(e, 10);
+      return { startSlide: start, endSlide: !pe ? t : Math.min(t, Math.max(start, pe)), totalSlides: t };
+    },
+    clampCaptureRect: (rect, dpr, w, h) => {
+      const sx = Math.max(0, Math.min(w, Math.round(rect.left * dpr)));
+      const sy = Math.max(0, Math.min(h, Math.round(rect.top * dpr)));
+      const ex = Math.max(sx, Math.min(w, Math.round((rect.left + rect.width) * dpr)));
+      const ey = Math.max(sy, Math.min(h, Math.round((rect.top + rect.height) * dpr)));
+      return { sx, sy, sw: ex - sx, sh: ey - sy };
+    }
   };
 
   const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -217,7 +235,7 @@
    * Phase 1/2: Pre-Scan routine to scroll down and unroll Google Slides Virtual DOM
    */
   async function preScanPresentation() {
-    updateHUDStatus('Phase 1/2: Cuộn quét danh sách để tải đủ slide...');
+    updateHUDStatus('Phase 1/2: Scanning filmstrip to load all slides...');
 
     const filmstrip = document.querySelector('.punch-filmstrip-scroll-container') ||
                       document.querySelector('.punch-filmstrip');
@@ -248,13 +266,10 @@
     // True total slide count detected after reaching the bottom
     const confirmedTotal = detectTotalSlides();
     if (confirmedTotal > 0) {
-      state.totalSlides = confirmedTotal;
-      const userEnd = parseInt(state.config.endSlide, 10);
-      if (!userEnd) {
-        state.endSlide = confirmedTotal;
-      } else {
-        state.endSlide = Math.min(confirmedTotal, Math.max(state.startSlide, userEnd));
-      }
+      const normalized = utils.normalizeSlideRange(state.startSlide, state.requestedEndSlide, confirmedTotal);
+      state.totalSlides = normalized.totalSlides;
+      state.startSlide = normalized.startSlide;
+      state.endSlide = normalized.endSlide;
     }
 
     // Scroll back to top
@@ -373,10 +388,11 @@
     });
 
     const tabDpr = window.devicePixelRatio || 1;
-    const sx = Math.round(rect.left * tabDpr);
-    const sy = Math.round(rect.top * tabDpr);
-    const sw = Math.round(rect.width * tabDpr);
-    const sh = Math.round(rect.height * tabDpr);
+    const { sx, sy, sw, sh } = utils.clampCaptureRect(rect, tabDpr, img.width, img.height);
+    if (sw <= 0 || sh <= 0) {
+      img.src = '';
+      throw new Error('Slide stage is outside the visible viewport.');
+    }
 
     const targetWidth = Math.round(rect.width * scale);
     const targetHeight = Math.round(rect.height * scale);
@@ -526,16 +542,23 @@
     state.cancelRequested = false;
     state.capturedCount = 0;
     state.startTime = Date.now();
-    state.config = Object.assign(state.config, config);
+    state.config = {
+      delayMs: parseInt(config.delayMs, 10) || 450,
+      dpr: parseFloat(config.dpr) || 2.0,
+      format: config.format === 'image/png' ? 'image/png' : 'image/jpeg',
+      quality: typeof config.quality === 'number' ? config.quality : 0.95
+    };
+    state.requestedEndSlide = parseInt(config.endSlide, 10) || null;
 
     const detectedTotal = detectTotalSlides();
-    state.startSlide = Math.max(1, parseInt(config.startSlide || 1, 10));
-    state.endSlide = parseInt(config.endSlide, 10) || detectedTotal || 1;
-    state.totalSlides = Math.max(detectedTotal, state.endSlide);
-
-    if (state.endSlide < state.startSlide) {
-      state.endSlide = state.startSlide;
-    }
+    const initialRange = utils.normalizeSlideRange(
+      config.startSlide || 1,
+      state.requestedEndSlide,
+      Math.max(detectedTotal, state.requestedEndSlide || 1)
+    );
+    state.startSlide = initialRange.startSlide;
+    state.endSlide = initialRange.endSlide;
+    state.totalSlides = initialRange.totalSlides;
 
     createHUD();
     updateHUDProgress(state.startSlide, state.endSlide, 'Initializing PDF document...');
@@ -543,7 +566,7 @@
     // Phase 1: Automated Pre-Scan down to unroll virtual DOM
     await preScanPresentation();
 
-    updateHUDStatus('Phase 2/2: Bắt đầu chụp từng slide độ nét cao...');
+    updateHUDStatus('Phase 2/2: Capturing high-resolution slides...');
     await sleep(200);
 
     // 1. Locate slide element and establish strict 16:9 PDF dimensions
@@ -621,7 +644,7 @@
       await sleep(150);
 
       const title = getPresentationTitle();
-      const sanitizedTitle = title.replace(/[/\\?%*:|"<>]/g, '_');
+      const sanitizedTitle = utils.sanitizeFilename(title);
       const filename = `${sanitizedTitle}.pdf`;
 
       try {
